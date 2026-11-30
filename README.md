@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://marketplace.visualstudio.com/items?itemName=irsooti.opencode-models"><img src="https://img.shields.io/visual-studio-marketplace/v/irsooti.opencode-models?label=VS%20Code%20Marketplace" alt="VS Code Marketplace"></a>
+  <a href="https://marketplace.visualstudio.com/items?itemName=irsooti.opencode-models"><img src="https://vsmarketplacebadges.dev/version-short/irsooti.opencode-models.svg?label=VS%20Code%20Marketplace" alt="VS Code Marketplace"></a>
   <a href="https://open-vsx.org/extension/irsooti/opencode-models"><img src="https://img.shields.io/open-vsx/v/irsooti/opencode-models?label=Open%20VSX" alt="Open VSX"></a>
   <a href="https://github.com/irsooti/opencode-vscode-models/actions/workflows/ci.yml"><img src="https://github.com/irsooti/opencode-vscode-models/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
