@@ -1,0 +1,103 @@
+name: Release
+
+# Pushing a tag `v<version>` publishes that version to the VS Code Marketplace and
+# Open VSX and creates a GitHub Release. Running the workflow manually from the
+# Actions tab is a rehearsal: it does everything except publish.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: marketplace
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Resolve version
+        id: version
+        run: |
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "vsix=opencode-models-$version.vsix" >> "$GITHUB_OUTPUT"
+          if [ "$PUBLISH" = "true" ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $version"
+            exit 1
+          fi
+
+      - name: Extract release notes
+        run: |
+          # The CHANGELOG section for this version, without its heading.
+          awk -v v="${{ steps.version.outputs.version }}" '
+            $0 ~ "^## \\[" v "\\]" { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            if [ "$PUBLISH" = "true" ]; then
+              echo "::error::CHANGELOG.md has no section for ${{ steps.version.outputs.version }}"
+              exit 1
+            fi
+            echo "No CHANGELOG section for this version (rehearsal only)." > release-notes.md
+          fi
+          cat release-notes.md
+
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Package
+        run: npx vsce package --no-dependencies --out "${{ steps.version.outputs.vsix }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.vsix }}
+          path: ${{ steps.version.outputs.vsix }}
+          if-no-files-found: error
+
+      - name: Publish to VS Code Marketplace
+        if: env.PUBLISH == 'true'
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::error::Secret VSCE_PAT is not set (Azure DevOps PAT with Marketplace > Manage scope)"
+            exit 1
+          fi
+          npx vsce publish --no-dependencies --packagePath "${{ steps.version.outputs.vsix }}"
+
+      - name: Publish to Open VSX
+        if: env.PUBLISH == 'true'
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::warning::Secret OVSX_PAT is not set; skipping Open VSX"
+            exit 0
+          fi
+          npx ovsx publish "${{ steps.version.outputs.vsix }}"
+
+      - name: Create GitHub Release
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" "${{ steps.version.outputs.vsix }}" \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file release-notes.md
