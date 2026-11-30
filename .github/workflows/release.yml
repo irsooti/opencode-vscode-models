@@ -9,7 +9,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: write # GitHub Release
+  id-token: write # Marketplace Trusted Publishing (OIDC)
 
 concurrency:
   group: release
@@ -18,7 +19,6 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
-    environment: marketplace
     env:
       PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     steps:
@@ -71,16 +71,11 @@ jobs:
           path: ${{ steps.version.outputs.vsix }}
           if-no-files-found: error
 
+      # Trusted Publishing: the Marketplace trusts this repository and workflow file
+      # (configured under the publisher's Trusted Publishing policies), so no token is stored.
       - name: Publish to VS Code Marketplace
         if: env.PUBLISH == 'true'
-        env:
-          VSCE_PAT: ${{ secrets.VSCE_PAT }}
-        run: |
-          if [ -z "$VSCE_PAT" ]; then
-            echo "::error::Secret VSCE_PAT is not set (Azure DevOps PAT with Marketplace > Manage scope)"
-            exit 1
-          fi
-          npx vsce publish --no-dependencies --packagePath "${{ steps.version.outputs.vsix }}"
+        run: npx vsce publish --oidc --no-dependencies --packagePath "${{ steps.version.outputs.vsix }}"
 
       - name: Publish to Open VSX
         if: env.PUBLISH == 'true'

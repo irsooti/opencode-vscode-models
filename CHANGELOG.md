@@ -12,7 +12,7 @@ All notable changes to this project are documented in this file. The format foll
 - Anthropic prompt caching: tools, system prompt and the latest user turn are cache breakpoints, and Copilot Chat's own breakpoints are honoured when present.
 - `OpenCode: Show Status` command.
 - Ko-fi sponsor link on the Marketplace page and in the README.
-- CI and release pipelines that publish to the VS Code Marketplace and Open VSX.
+- CI and release pipelines that publish to the VS Code Marketplace (Trusted Publishing, no stored token) and Open VSX.
 - End-to-end verification harness (`npm run verify`) that drives the extension in an isolated VS Code instance.
 
 ### Changed
