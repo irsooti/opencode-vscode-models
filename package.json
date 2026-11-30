@@ -1,0 +1,67 @@
+{
+  "name": "opencode-models",
+  "displayName": "OpenCode Models",
+  "description": "Use the models configured in OpenCode (providers, plugins, stored keys) from VS Code chat.",
+  "version": "0.2.1",
+  "publisher": "local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.146.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "languageModelChatProviders": [
+      {
+        "vendor": "opencode",
+        "displayName": "OpenCode",
+        "icon": {
+          "light": "media/opencode-light.svg",
+          "dark": "media/opencode-dark.svg"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "opencodeModels.refresh",
+        "title": "Refresh Models",
+        "category": "OpenCode"
+      }
+    ],
+    "configuration": {
+      "title": "OpenCode Models",
+      "properties": {
+        "opencodeModels.opencodePath": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the opencode executable. Empty looks it up on PATH and in the usual install locations."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/vscode": "^1.146.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.3"
+  },
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/irsooti/opencode-vscode-models.git"
+  }
+}

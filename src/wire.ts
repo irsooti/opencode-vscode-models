@@ -1,0 +1,233 @@
+// Pure translation between a provider-neutral conversation and the two wire
+// formats OpenCode providers speak: OpenAI Chat Completions and Anthropic Messages.
+// No `vscode` import, so it runs under plain Node tests.
+
+export type Part =
+  | { kind: 'text'; text: string }
+  | { kind: 'image'; mime: string; data: Uint8Array }
+  | { kind: 'toolCall'; id: string; name: string; input: object }
+  | { kind: 'toolResult'; callId: string; text: string };
+
+export interface Message {
+  role: 'system' | 'user' | 'assistant';
+  parts: Part[];
+}
+
+export interface Tool {
+  name: string;
+  description: string;
+  inputSchema?: object;
+}
+
+export interface ChatRequest {
+  model: string;
+  messages: Message[];
+  tools: Tool[];
+  toolMode: 'auto' | 'required';
+  maxOutputTokens: number;
+}
+
+export type ResponseEvent =
+  | { type: 'text'; text: string }
+  | { type: 'toolCall'; id: string; name: string; input: object };
+
+const b64 = (data: Uint8Array) => Buffer.from(data).toString('base64');
+const textOf = (parts: Part[]) => parts.flatMap((p) => (p.kind === 'text' ? [p.text] : [])).join('\n');
+
+// ---- OpenAI Chat Completions ------------------------------------------------
+
+export function openAIBody(req: ChatRequest): object {
+  const messages: object[] = [];
+  for (const m of req.messages) {
+    if (m.role === 'system') {
+      messages.push({ role: 'system', content: textOf(m.parts) });
+    } else if (m.role === 'assistant') {
+      const calls = m.parts.flatMap((p) =>
+        p.kind === 'toolCall'
+          ? [{ id: p.id, type: 'function', function: { name: p.name, arguments: JSON.stringify(p.input) } }]
+          : [],
+      );
+      messages.push({ role: 'assistant', content: textOf(m.parts) || null, ...(calls.length ? { tool_calls: calls } : {}) });
+    } else {
+      // Tool results must directly follow the assistant turn that asked for them.
+      for (const p of m.parts) if (p.kind === 'toolResult') messages.push({ role: 'tool', tool_call_id: p.callId, content: p.text });
+      const content = m.parts.flatMap((p): Array<{ type: string; [k: string]: unknown }> =>
+        p.kind === 'text'
+          ? [{ type: 'text', text: p.text }]
+          : p.kind === 'image'
+            ? [{ type: 'image_url', image_url: { url: `data:${p.mime};base64,${b64(p.data)}` } }]
+            : [],
+      );
+      if (content.length) messages.push({ role: 'user', content: content.every((c) => c.type === 'text') ? textOf(m.parts) : content });
+    }
+  }
+  return {
+    model: req.model,
+    messages,
+    stream: true,
+    stream_options: { include_usage: true },
+    ...(req.tools.length
+      ? {
+          tools: req.tools.map((t) => ({
+            type: 'function',
+            function: { name: t.name, description: t.description, parameters: t.inputSchema ?? { type: 'object', properties: {} } },
+          })),
+          tool_choice: req.toolMode === 'required' ? 'required' : 'auto',
+        }
+      : {}),
+  };
+}
+
+/** Consumes OpenAI SSE `data:` payloads. Tool calls arrive in fragments and are emitted once complete. */
+export class OpenAIStream {
+  private readonly calls = new Map<number, { id: string; name: string; args: string }>();
+
+  push(data: string): ResponseEvent[] {
+    if (data === '[DONE]') return this.flush();
+    const chunk = JSON.parse(data) as {
+      error?: { message?: string };
+      choices?: Array<{
+        delta?: { content?: string | null; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> };
+        finish_reason?: string | null;
+      }>;
+    };
+    if (chunk.error) throw new Error(chunk.error.message ?? JSON.stringify(chunk.error));
+    const out: ResponseEvent[] = [];
+    for (const choice of chunk.choices ?? []) {
+      if (choice.delta?.content) out.push({ type: 'text', text: choice.delta.content });
+      for (const tc of choice.delta?.tool_calls ?? []) {
+        const call = this.calls.get(tc.index) ?? { id: '', name: '', args: '' };
+        if (tc.id) call.id = tc.id;
+        if (tc.function?.name) call.name += tc.function.name;
+        if (tc.function?.arguments) call.args += tc.function.arguments;
+        this.calls.set(tc.index, call);
+      }
+      if (choice.finish_reason) out.push(...this.flush());
+    }
+    return out;
+  }
+
+  private flush(): ResponseEvent[] {
+    const out = [...this.calls.values()].map((c, i) => ({
+      type: 'toolCall' as const,
+      id: c.id || `call_${i}`,
+      name: c.name,
+      input: parseJson(c.args),
+    }));
+    this.calls.clear();
+    return out;
+  }
+}
+
+// ---- Anthropic Messages -----------------------------------------------------
+
+export function anthropicBody(req: ChatRequest): object {
+  const system = req.messages.filter((m) => m.role === 'system').map((m) => textOf(m.parts)).join('\n\n');
+  const turns: Array<{ role: 'user' | 'assistant'; content: object[] }> = [];
+  for (const m of req.messages) {
+    if (m.role === 'system') continue;
+    const content = m.parts.map((p): object => {
+      switch (p.kind) {
+        case 'text':
+          return { type: 'text', text: p.text };
+        case 'image':
+          return { type: 'image', source: { type: 'base64', media_type: p.mime, data: b64(p.data) } };
+        case 'toolCall':
+          return { type: 'tool_use', id: p.id, name: p.name, input: p.input };
+        case 'toolResult':
+          return { type: 'tool_result', tool_use_id: p.callId, content: p.text || '(empty)' };
+      }
+    });
+    if (!content.length) continue;
+    const last = turns[turns.length - 1];
+    // Anthropic requires alternating roles.
+    if (last?.role === m.role) last.content.push(...content);
+    else turns.push({ role: m.role, content });
+  }
+  if (turns[0]?.role !== 'user') turns.unshift({ role: 'user', content: [{ type: 'text', text: '(continue)' }] });
+
+  return {
+    model: req.model,
+    max_tokens: req.maxOutputTokens,
+    stream: true,
+    ...(system ? { system } : {}),
+    messages: turns,
+    ...(req.tools.length
+      ? {
+          tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema ?? { type: 'object', properties: {} } })),
+          tool_choice: { type: req.toolMode === 'required' ? 'any' : 'auto' },
+        }
+      : {}),
+  };
+}
+
+/** Consumes Anthropic SSE `data:` payloads. */
+export class AnthropicStream {
+  private readonly blocks = new Map<number, { id: string; name: string; json: string }>();
+
+  push(data: string): ResponseEvent[] {
+    const e = JSON.parse(data) as {
+      type: string;
+      index?: number;
+      content_block?: { type: string; id?: string; name?: string };
+      delta?: { type: string; text?: string; partial_json?: string };
+      error?: { message?: string };
+    };
+    switch (e.type) {
+      case 'error':
+        throw new Error(e.error?.message ?? 'Anthropic stream error');
+      case 'content_block_start':
+        if (e.content_block?.type === 'tool_use') {
+          this.blocks.set(e.index!, { id: e.content_block.id ?? '', name: e.content_block.name ?? '', json: '' });
+        }
+        return [];
+      case 'content_block_delta':
+        if (e.delta?.type === 'text_delta' && e.delta.text) return [{ type: 'text', text: e.delta.text }];
+        if (e.delta?.type === 'input_json_delta') {
+          const block = this.blocks.get(e.index!);
+          if (block) block.json += e.delta.partial_json ?? '';
+        }
+        return [];
+      case 'content_block_stop': {
+        const block = this.blocks.get(e.index!);
+        if (!block) return [];
+        this.blocks.delete(e.index!);
+        return [{ type: 'toolCall', id: block.id, name: block.name, input: parseJson(block.json) }];
+      }
+      default:
+        return [];
+    }
+  }
+}
+
+// ---- SSE ----------------------------------------------------------------------
+
+/** Yields the `data:` payload of each server-sent event. */
+export async function* sseData(body: AsyncIterable<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for await (const chunk of body) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let end: number;
+    while ((end = buffer.search(/\r?\n\r?\n/)) !== -1) {
+      const event = buffer.slice(0, end);
+      buffer = buffer.slice(end).replace(/^\r?\n\r?\n/, '');
+      const data = event
+        .split(/\r?\n/)
+        .filter((l) => l.startsWith('data:'))
+        .map((l) => l.slice(5).replace(/^ /, ''))
+        .join('\n');
+      if (data) yield data;
+    }
+  }
+}
+
+function parseJson(s: string): object {
+  if (!s.trim()) return {};
+  try {
+    const v: unknown = JSON.parse(s);
+    return v && typeof v === 'object' ? v : { value: v };
+  } catch {
+    return { _raw: s };
+  }
+}
