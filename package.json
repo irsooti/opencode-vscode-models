@@ -2,7 +2,7 @@
   "name": "opencode-models",
   "displayName": "OpenCode Models",
   "description": "Use the models configured in OpenCode (providers, plugins, stored keys) from VS Code chat.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "publisher": "local",
   "license": "MIT",
   "engines": {

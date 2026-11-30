@@ -29,7 +29,9 @@ export interface ChatRequest {
 
 export type ResponseEvent =
   | { type: 'text'; text: string }
-  | { type: 'toolCall'; id: string; name: string; input: object };
+  | { type: 'toolCall'; id: string; name: string; input: object }
+  /** Token accounting for the whole request; `promptTokens` includes cached tokens. */
+  | { type: 'usage'; promptTokens: number; completionTokens: number; cachedTokens: number };
 
 const b64 = (data: Uint8Array) => Buffer.from(data).toString('base64');
 const textOf = (parts: Part[]) => parts.flatMap((p) => (p.kind === 'text' ? [p.text] : [])).join('\n');
@@ -86,6 +88,7 @@ export class OpenAIStream {
     if (data === '[DONE]') return this.flush();
     const chunk = JSON.parse(data) as {
       error?: { message?: string };
+      usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } } | null;
       choices?: Array<{
         delta?: { content?: string | null; tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }> };
         finish_reason?: string | null;
@@ -103,6 +106,14 @@ export class OpenAIStream {
         this.calls.set(tc.index, call);
       }
       if (choice.finish_reason) out.push(...this.flush());
+    }
+    if (chunk.usage) {
+      out.push({
+        type: 'usage',
+        promptTokens: chunk.usage.prompt_tokens ?? 0,
+        completionTokens: chunk.usage.completion_tokens ?? 0,
+        cachedTokens: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0,
+      });
     }
     return out;
   }
@@ -164,16 +175,31 @@ export function anthropicBody(req: ChatRequest): object {
 /** Consumes Anthropic SSE `data:` payloads. */
 export class AnthropicStream {
   private readonly blocks = new Map<number, { id: string; name: string; json: string }>();
+  private prompt = 0;
+  private cached = 0;
 
   push(data: string): ResponseEvent[] {
     const e = JSON.parse(data) as {
       type: string;
       index?: number;
       content_block?: { type: string; id?: string; name?: string };
-      delta?: { type: string; text?: string; partial_json?: string };
+      delta?: { type?: string; text?: string; partial_json?: string };
       error?: { message?: string };
+      message?: { usage?: AnthropicUsage };
+      usage?: AnthropicUsage;
     };
     switch (e.type) {
+      case 'message_start': {
+        // Anthropic splits input into uncached, cache-read and cache-write; the context holds all three.
+        const u = e.message?.usage ?? {};
+        this.cached = u.cache_read_input_tokens ?? 0;
+        this.prompt = (u.input_tokens ?? 0) + this.cached + (u.cache_creation_input_tokens ?? 0);
+        return [];
+      }
+      case 'message_delta':
+        return e.usage?.output_tokens !== undefined
+          ? [{ type: 'usage', promptTokens: this.prompt, completionTokens: e.usage.output_tokens, cachedTokens: this.cached }]
+          : [];
       case 'error':
         throw new Error(e.error?.message ?? 'Anthropic stream error');
       case 'content_block_start':
@@ -198,6 +224,13 @@ export class AnthropicStream {
         return [];
     }
   }
+}
+
+interface AnthropicUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 }
 
 // ---- SSE ----------------------------------------------------------------------

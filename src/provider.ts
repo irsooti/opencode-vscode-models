@@ -1,6 +1,16 @@
 import * as vscode from 'vscode';
 import type { OpencodeClient, OpencodeModel } from './opencode.ts';
-import { AnthropicStream, OpenAIStream, anthropicBody, openAIBody, sseData, type ChatRequest, type Message, type Part } from './wire.ts';
+import {
+  AnthropicStream,
+  OpenAIStream,
+  anthropicBody,
+  openAIBody,
+  sseData,
+  type ChatRequest,
+  type Message,
+  type Part,
+  type ResponseEvent,
+} from './wire.ts';
 
 interface ModelInfo extends vscode.LanguageModelChatInformation {
   readonly model: OpencodeModel;
@@ -84,14 +94,33 @@ export class OpencodeChatProvider implements vscode.LanguageModelChatProvider<Mo
         throw new Error(`${model.key}: HTTP ${res.status} ${(await res.text()).slice(0, 500)}`);
       }
       const stream = anthropic ? new AnthropicStream() : new OpenAIStream();
+      let usage: Extract<ResponseEvent, { type: 'usage' }> | undefined;
       for await (const data of sseData(res.body as unknown as AsyncIterable<Uint8Array>)) {
         for (const e of stream.push(data)) {
-          progress.report(
-            e.type === 'text' ? new vscode.LanguageModelTextPart(e.text) : new vscode.LanguageModelToolCallPart(e.id, e.name, e.input),
-          );
+          if (e.type === 'usage') usage = e;
+          else if (e.type === 'text') progress.report(new vscode.LanguageModelTextPart(e.text));
+          else progress.report(new vscode.LanguageModelToolCallPart(e.id, e.name, e.input));
         }
       }
-      this.log.info(`← ${model.key} in ${Date.now() - started}ms`);
+      if (usage) {
+        // Copilot Chat drives the context-window indicator from a data part with mime
+        // "usage" holding OpenAI-style counts (see its `ts.Usage` handling).
+        progress.report(
+          vscode.LanguageModelDataPart.json(
+            {
+              prompt_tokens: usage.promptTokens,
+              completion_tokens: usage.completionTokens,
+              total_tokens: usage.promptTokens + usage.completionTokens,
+              prompt_tokens_details: { cached_tokens: usage.cachedTokens },
+            },
+            'usage',
+          ),
+        );
+      }
+      this.log.info(
+        `← ${model.key} in ${Date.now() - started}ms` +
+          (usage ? ` (prompt ${usage.promptTokens}, completion ${usage.completionTokens}, cached ${usage.cachedTokens})` : ' (no usage reported)'),
+      );
     } catch (err) {
       if (token.isCancellationRequested) return;
       this.log.error(message(err));

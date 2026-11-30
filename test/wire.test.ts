@@ -69,13 +69,14 @@ test('openai stream: text streams, fragmented tool calls are assembled', () => {
     '{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"t1","function":{"name":"read","arguments":"{\\"p\\":"}}]}}]}',
     '{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"a\\"}"}}]}}]}',
     '{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}',
-    '{"choices":[],"usage":{"prompt_tokens":1}}',
+    '{"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":100}}}',
     '[DONE]',
   ].flatMap((d) => s.push(d));
   assert.deepEqual(events, [
     { type: 'text', text: 'Hel' },
     { type: 'text', text: 'lo' },
     { type: 'toolCall', id: 't1', name: 'read', input: { p: 'a' } },
+    { type: 'usage', promptTokens: 120, completionTokens: 7, cachedTokens: 100 },
   ]);
 });
 
@@ -86,7 +87,7 @@ test('openai stream: error payload throws', () => {
 test('anthropic stream: text deltas and tool_use blocks', () => {
   const s = new AnthropicStream();
   const events = [
-    { type: 'message_start' },
+    { type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 200, cache_creation_input_tokens: 5, output_tokens: 1 } } },
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
     { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } },
     { type: 'content_block_stop', index: 0 },
@@ -94,11 +95,13 @@ test('anthropic stream: text deltas and tool_use blocks', () => {
     { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"p":' } },
     { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '"a"}' } },
     { type: 'content_block_stop', index: 1 },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 42 } },
     { type: 'message_stop' },
   ].flatMap((e) => s.push(JSON.stringify(e)));
   assert.deepEqual(events, [
     { type: 'text', text: 'Hi' },
     { type: 'toolCall', id: 'tu1', name: 'read', input: { p: 'a' } },
+    { type: 'usage', promptTokens: 215, completionTokens: 42, cachedTokens: 200 },
   ]);
   assert.throws(() => s.push('{"type":"error","error":{"message":"overloaded"}}'), /overloaded/);
 });
