@@ -61,6 +61,8 @@ Releases are automated by [`.github/workflows/release.yml`](.github/workflows/re
 2. Bump the version: `npm version <patch|minor|major> --no-git-tag-version`.
 3. Commit, then tag and push: `git tag v<version> && git push origin main v<version>`.
 
-The workflow checks that the tag matches `package.json`, runs the checks, and packages the `.vsix`. It then publishes to the VS Code Marketplace (secret `VSCE_PAT`) and to Open VSX (secret `OVSX_PAT`, skipped when unset), and creates a GitHub Release with the `.vsix` and the changelog section attached.
+The workflow checks that the tag matches `package.json`, runs the checks, and packages the `.vsix`. It then publishes to the VS Code Marketplace, to Open VSX (secret `OVSX_PAT`, skipped when unset), and creates a GitHub Release with the `.vsix` and the changelog section attached.
+
+The Marketplace step uses [Trusted Publishing](https://code.visualstudio.com/api/working-with-extensions/publishing-extension), so no Marketplace token is stored in the repository. The publisher has a policy for repository owner `irsooti`, repository `opencode-vscode-models`, workflow `release.yml` and no environment. Renaming the workflow file breaks publishing until the policy is updated.
 
 To rehearse a release, run the **Release** workflow manually from the Actions tab. Manual runs do everything except publish, and leave the packaged `.vsix` as a workflow artifact.
