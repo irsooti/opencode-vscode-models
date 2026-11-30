@@ -4,8 +4,8 @@
 // evidence to .verify-artifacts/<run-id>/.
 //
 // Usage: node .claude/skills/verify-opencode-models/scripts/drive.mjs <feature> [--model <id>] [--run-id <id>]
-//   feature: models | chat | tools | usage | refresh | all
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+//   feature: models | chat | tools | usage | thinking | refresh | unsupported | all
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runTests } from '@vscode/test-electron';
@@ -14,7 +14,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../../..');
 const args = process.argv.slice(2);
 const feature = args[0];
-const FEATURES = ['models', 'chat', 'tools', 'usage', 'refresh', 'all'];
+const FEATURES = ['models', 'chat', 'tools', 'usage', 'thinking', 'refresh', 'unsupported', 'all'];
 if (!FEATURES.includes(feature)) {
   console.error(`usage: drive.mjs <${FEATURES.join('|')}> [--model <id>] [--run-id <id>]`);
   process.exit(2);
@@ -74,10 +74,12 @@ try {
 // The extension's output channel is part of the proof: it records what OpenCode
 // resolved and the token usage of every request.
 const logsRoot = join(userData, 'logs');
+const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
+const extensionId = `${pkg.publisher}.${pkg.name}`;
 if (existsSync(logsRoot)) {
   for (const session of readdirSync(logsRoot)) {
     for (const win of readdirSync(join(logsRoot, session)).filter((w) => w.startsWith('window'))) {
-      const log = join(logsRoot, session, win, 'exthost', 'local.opencode-models');
+      const log = join(logsRoot, session, win, 'exthost', extensionId);
       if (existsSync(log)) cpSync(log, join(evidence, `${win}-output-channel`), { recursive: true });
     }
   }

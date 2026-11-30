@@ -25,9 +25,13 @@ OpenCode already knows your providers, your plugins and your API keys. This exte
 - **Your OpenCode catalog in the picker.** Everything OpenCode resolves is listed under the **OpenCode** group: `opencode.json` providers, plugin-provided providers (for example an internal LiteLLM gateway) and stored credentials.
 - **Streaming responses** from OpenAI-compatible and Anthropic providers.
 - **Tool calling.** Models can call VS Code tools, so they work in Agent mode.
+- **Reasoning.** Models that think out loud show it as a collapsible *Thinking* block, and get their reasoning back on later turns.
 - **Context-window usage.** Each response reports its token counts, so the chat's context indicator stays accurate.
+- **Prompt caching for Anthropic.** The tools, the system prompt and the conversation so far are marked cacheable, so long Agent-mode sessions don't pay for the whole context on every turn.
+- **Resilient requests.** Rate limits, overloads and network errors are retried with backoff (honouring `Retry-After`). Permanent errors fail at once with the provider's own message.
+- **Self-cleaning model list.** A model that turns out not to support chat (an embeddings or routing model, say) is hidden after its first failure.
 - **Image input** for models that accept it.
-- **No duplicate secrets.** Keys stay in OpenCode and are read per request, so rotating a key in OpenCode takes effect immediately.
+- **No duplicate secrets.** Keys stay in OpenCode. A key rotated there is picked up within 30 seconds, or immediately after an authentication error.
 
 ## Requirements
 
@@ -37,10 +41,10 @@ OpenCode already knows your providers, your plugins and your API keys. This exte
 ## Getting started
 
 1. Install **OpenCode Models** from the [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=irsooti.opencode-models) or [Open VSX](https://open-vsx.org/extension/irsooti/opencode-models).
-2. Open the chat view and switch the session to **Local**. Copilot CLI sessions only list their own models.
-3. Open the model picker. Your OpenCode models are in the **OpenCode** group.
+2. Open the chat view and the model picker. Your OpenCode models are in the **OpenCode** group.
+3. Run **OpenCode: Show Status** to see which models are served, hidden or skipped, and why.
 
-Added a model or key in OpenCode? Run **OpenCode: Refresh Models** from the Command Palette.
+The models work in **Local** sessions. In **Copilot CLI** sessions they appear through VS Code's bring-your-own-model bridge (`chat.agentHost.byokModels.enabled`). Added a model or key in OpenCode? Run **OpenCode: Refresh Models**.
 
 ## How it works
 
@@ -67,13 +71,15 @@ Models without a stored key, or from a provider package that isn't supported yet
 
 | Command | Description |
 |---|---|
-| `OpenCode: Refresh Models` | Re-read OpenCode's catalog and show the output channel. |
+| `OpenCode: Refresh Models` | Re-read OpenCode's catalog, bring back hidden models, and show the output channel. |
+| `OpenCode: Show Status` | Report the OpenCode executable, the models served per provider, and every hidden or skipped model with its reason. |
 
 ## Known limitations
 
-- Token counting for budgeting is an estimate (characters / 4), because providers expose no tokenizer. The context indicator itself uses the provider's real counts.
-- Reasoning ("thinking") content is not shown.
-- Output is capped at 32k tokens per request.
+- Token counting for budgeting is an estimate, calibrated per model against the provider's real counts. The context indicator itself uses the real counts.
+- Output is capped at 32k tokens per request. That much is reserved from the context window.
+- Anthropic thinking is shown but not sent back on later turns, because the chat history doesn't keep its signature.
+- In **Copilot CLI** sessions, VS Code's bridge reports every provider error as HTTP 502, so Copilot CLI retries even permanent errors. The failing model is still hidden for the next turn.
 - Providers other than OpenAI-compatible and Anthropic (for example Bedrock or Google) are not supported yet. [Open an issue](https://github.com/irsooti/opencode-vscode-models/issues) if you need one.
 
 ## Troubleshooting
@@ -81,7 +87,7 @@ Models without a stored key, or from a provider package that isn't supported yet
 Open **View → Output → OpenCode Models**.
 
 - **No models listed.** Look for `Could not read models from OpenCode`. Check that `opencode api GET /api/model` works in a terminal, or set `opencodeModels.opencodePath`.
-- **A model is missing.** Look for `Skipped <model>: <reason>`.
+- **A model is missing.** Run **OpenCode: Show Status**. It lists `Skipped` models (no key, unsupported provider) and `Hidden` models (failed as non-chat models). **Refresh Models** brings hidden ones back.
 - **Requests fail.** The `[error]` line has the provider's HTTP status and message, for example an exhausted credit balance.
 - **The context indicator doesn't move.** Every `←` line should end with `(prompt …, completion …, cached …)`. If it doesn't, reload the window to load the latest version.
 
