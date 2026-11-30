@@ -106,9 +106,23 @@ export function buildCatalog(models: ApiModel[], providers: ApiProvider[], crede
 
 export class OpencodeClient {
   private readonly bin: () => string;
+  private readonly ttlMs: number;
+  /** One in-flight or recent response per API path; VS Code asks for the catalog in bursts. */
+  private readonly cache = new Map<string, { at: number; value: Promise<unknown> }>();
 
-  constructor(bin: () => string) {
+  constructor(bin: () => string, ttlMs = 30_000) {
     this.bin = bin;
+    this.ttlMs = ttlMs;
+  }
+
+  /** The executable `opencode api` calls go to. */
+  binary(): string {
+    return this.bin();
+  }
+
+  /** Forget cached responses, e.g. after a refresh or a rejected key. */
+  invalidate(): void {
+    this.cache.clear();
   }
 
   async catalog(): Promise<Catalog> {
@@ -120,7 +134,10 @@ export class OpencodeClient {
     return buildCatalog(models.data, providers.data, credentials.data);
   }
 
-  /** The active API key OpenCode holds for a provider. Read per request so key rotation in OpenCode just works. */
+  /**
+   * The active API key OpenCode holds for a provider. Cached for the TTL; callers
+   * `invalidate()` on an auth failure so a key rotated in OpenCode is picked up.
+   */
   async apiKey(providerID: string): Promise<string> {
     const [providers, credentials] = await Promise.all([
       this.get<{ data: ApiProvider[] }>('/api/provider'),
@@ -133,6 +150,18 @@ export class OpencodeClient {
   }
 
   private get<T>(path: string): Promise<T> {
+    const hit = this.cache.get(path);
+    if (hit && Date.now() - hit.at < this.ttlMs) return hit.value as Promise<T>;
+    const value = this.fetch<T>(path);
+    this.cache.set(path, { at: Date.now(), value });
+    // A failed read must not stick for the whole TTL.
+    value.catch(() => {
+      if (this.cache.get(path)?.value === value) this.cache.delete(path);
+    });
+    return value;
+  }
+
+  private fetch<T>(path: string): Promise<T> {
     return new Promise((resolve, reject) => {
       execFile(this.bin(), ['api', 'GET', path], { timeout: 30_000, maxBuffer: 32 * 1024 * 1024 }, (err, stdout, stderr) => {
         if (err) {

@@ -13,7 +13,7 @@ Requests leave the machine. Every journey except `models` and `refresh` sends re
 
 ```sh
 npm install && npm run build                                              # once per code change; the harness loads dist/
-node .claude/skills/verify-opencode-models/scripts/drive.mjs <feature>    # models | chat | tools | usage | refresh | all
+node .claude/skills/verify-opencode-models/scripts/drive.mjs <feature>    # models | chat | tools | usage | thinking | refresh | unsupported | all
 node .claude/skills/verify-opencode-models/scripts/drive.mjs all --model <provider/model>   # pin a model
 ```
 
@@ -51,7 +51,9 @@ Each journey is a function in `scripts/driver.cjs`, run inside the isolated exte
 | `chat` | Finds the first model that answers `Reply with exactly the word PONG`. Asserts PONG and records every attempt. |
 | `tools` | Offers `get_weather` in Auto mode. Asserts a call with Rome as the argument, feeds back `Sunny, 31 degrees Celsius`, and asserts the follow-up uses 31. |
 | `usage` | Asserts the response ends with a `LanguageModelDataPart` of mime `usage` holding consistent `prompt_tokens`, `completion_tokens` and `total_tokens`. |
+| `thinking` | Asks for step-by-step reasoning. Asserts thinking parts (`LanguageModelThinkingPart`) stream before the answer, and the answer is right. |
 | `refresh` | Runs the `opencodeModels.refresh` command. Asserts the provider re-reads the OpenCode catalog (a new `OpenCode models:` log line) and models remain. |
+| `unsupported` | Needs `--model <id>` of a model that cannot chat. Asserts the request fails within 5 s with a `NotFound` "can't be used for chat" error and no retries, the model disappears from the list, and `Refresh Models` brings it back. `all` skips it. |
 
 Without `--model`, `chat`, `tools` and `usage` try models in VS Code's order and use the first one that answers. A provider that rejects requests (no credit, bad key) is skipped and listed in `model-attempts.json` or `chat.json` → `attempts`. Pin a model with `--model` when a journey has to cover a specific provider.
 
@@ -100,7 +102,8 @@ Environment overrides: `VSCODE_BIN` (VS Code Electron binary), `OPENCODE_BIN` (d
   - The model picker showing the **OpenCode** group.
   - The context-window widget moving.
 
-  In the real chat, OpenCode models appear in the **Local** session. A **Copilot CLI** session shows only its own models.
+  OpenCode models appear in **Local** sessions directly, and in **Copilot CLI** sessions through VS Code's bring-your-own-model bridge. In the bridge every provider error becomes HTTP 502, which Copilot CLI retries five times. The `unsupported` journey proves the extension itself doesn't retry.
 - **Stale code in the user's windows.** Installing a new `.vsix` doesn't reload a running window. If the user reports old behaviour, compare their output-channel lines with this harness's log. For example, a missing `(prompt …)` suffix means the old build is still loaded. Ask them for **Developer: Reload Window**. Never kill their extension host to force it.
 - **Profiles.** The user's windows may run a non-default VS Code profile. `code --install-extension` without `--profile "<name>"` installs where they won't see it. The harness is unaffected because it uses its own empty profile.
+- **Extension id.** The output-channel log folder is named `<publisher>.<name>` from `package.json`. The scripts derive it, so never hard-code it.
 - **Required tool mode.** Some gateway models answer `toolMode: Required` with placeholder arguments (`{"city":"string"}`). The `tools` journey uses Auto, as VS Code chat does.

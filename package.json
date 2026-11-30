@@ -2,7 +2,7 @@
   "name": "opencode-models",
   "displayName": "OpenCode Models",
   "description": "Use every model you configured in OpenCode (providers, plugins, stored keys) from VS Code chat, with streaming, tool calling and context-window usage.",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "publisher": "irsooti",
   "author": {
     "name": "irsooti",
@@ -64,6 +64,11 @@
       {
         "command": "opencodeModels.refresh",
         "title": "Refresh Models",
+        "category": "OpenCode"
+      },
+      {
+        "command": "opencodeModels.status",
+        "title": "Show Status",
         "category": "OpenCode"
       }
     ],

@@ -42,10 +42,11 @@ test('openai body: images become data URLs', () => {
 
 test('anthropic body: system hoisted, blocks mapped, roles alternate', () => {
   const body = anthropicBody({ ...toolRoundTrip, toolMode: 'required' }) as any;
-  assert.equal(body.system, 'be terse');
+  assert.deepEqual(body.system.map((b: any) => b.text), ['be terse']);
   assert.equal(body.max_tokens, 1000);
   assert.deepEqual(body.tool_choice, { type: 'any' });
-  assert.deepEqual(body.tools[0], { name: 'read', description: 'read a file', input_schema: { type: 'object' } });
+  assert.equal(body.tools[0].name, 'read');
+  assert.deepEqual(body.tools[0].input_schema, { type: 'object' });
   assert.deepEqual(
     body.messages.map((m: any) => [m.role, m.content.map((c: any) => c.type)]),
     [
@@ -154,4 +155,74 @@ test('wireOf recognises OpenCode and AI SDK package names', () => {
   assert.equal(wireOf('@opencode/ai/providers/openai-compatible'), 'openai');
   assert.equal(wireOf('@ai-sdk/anthropic'), 'anthropic');
   assert.equal(wireOf('@opencode/ai/providers/google'), undefined);
+});
+
+const ephemeral = (b: any) => b.cache_control?.type === 'ephemeral';
+
+test('anthropic caching: without markers, tools, system and the last user turn are breakpoints', () => {
+  const body = anthropicBody(toolRoundTrip) as any;
+  assert.ok(ephemeral(body.tools.at(-1)));
+  assert.ok(ephemeral(body.system.at(-1)));
+  assert.ok(ephemeral(body.messages.at(-1).content.at(-1)));
+  const all = [...body.tools, ...body.system, ...body.messages.flatMap((m: any) => m.content)];
+  assert.equal(all.filter(ephemeral).length, 3);
+});
+
+test('anthropic caching: explicit markers replace the defaults and are capped at four', () => {
+  const marker = { kind: 'cacheBreakpoint' } as const;
+  const text = (t: string) => ({ kind: 'text', text: t }) as const;
+  const body = anthropicBody({
+    ...toolRoundTrip,
+    tools: [],
+    messages: [
+      { role: 'system', parts: [text('s'), marker] },
+      { role: 'user', parts: [text('u1'), marker] },
+      { role: 'assistant', parts: [text('a1'), marker] },
+      { role: 'user', parts: [text('u2'), marker] },
+      { role: 'assistant', parts: [text('a2'), marker] },
+      { role: 'user', parts: [text('u3')] },
+    ],
+  }) as any;
+  const marked = [...body.system, ...body.messages.flatMap((m: any) => m.content)].filter(ephemeral).map((b: any) => b.text);
+  // Five markers requested; the earliest is dropped and the unmarked last turn stays unmarked.
+  assert.deepEqual(marked, ['u1', 'a1', 'u2', 'a2']);
+});
+
+test('reasoning: streamed from OpenAI-compatible deltas once, sent back on assistant turns', () => {
+  const s = new OpenAIStream();
+  const events = [
+    '{"choices":[{"delta":{"reasoning_content":"think","reasoning":"think"}}]}',
+    '{"choices":[{"delta":{"content":"42"}}]}',
+  ].flatMap((d) => s.push(d));
+  assert.deepEqual(events, [
+    { type: 'thinking', text: 'think' },
+    { type: 'text', text: '42' },
+  ]);
+  const body = openAIBody({
+    ...toolRoundTrip,
+    messages: [{ role: 'assistant', parts: [{ kind: 'thinking', text: 'because' }, { kind: 'text', text: 'ok' }] }],
+  }) as any;
+  assert.equal(body.messages[0].reasoning_content, 'because');
+  assert.equal(body.messages[0].content, 'ok');
+  assert.equal((openAIBody(toolRoundTrip) as any).messages.some((m: any) => 'reasoning_content' in m), false);
+});
+
+test('reasoning: Anthropic thinking deltas stream; thinking is not sent back without a signature', () => {
+  const s = new AnthropicStream();
+  assert.deepEqual(s.push(JSON.stringify({ type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'hm' } })), [
+    { type: 'thinking', text: 'hm' },
+  ]);
+  const body = anthropicBody({ ...toolRoundTrip, messages: [{ role: 'user', parts: [{ kind: 'text', text: 'q' }] }, { role: 'assistant', parts: [{ kind: 'thinking', text: 'x' }, { kind: 'text', text: 'a' }] }] }) as any;
+  assert.deepEqual(body.messages[1].content.map((c: any) => c.type), ['text']);
+});
+
+test('stream error payloads are classified provider errors', () => {
+  assert.throws(
+    () => new OpenAIStream().push('{"error":{"message":"Your credit balance is too low"}}'),
+    (e: any) => e.failure?.kind === 'quota',
+  );
+  assert.throws(
+    () => new AnthropicStream().push('{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}'),
+    (e: any) => e.failure?.kind === 'transient',
+  );
 });
