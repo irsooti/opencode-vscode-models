@@ -88,12 +88,12 @@
     "verify": "node .claude/skills/verify-opencode-models/scripts/drive.mjs all"
   },
   "devDependencies": {
-    "@types/node": "^22.15.0",
+    "@types/node": "^26.6.11",
     "@types/vscode": "^1.146.0",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^3.6.0",
-    "esbuild": "^0.25.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
     "ovsx": "^1.4.0",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   }
 }
