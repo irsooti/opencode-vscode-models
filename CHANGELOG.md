@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-30
+
+### Fixed
+
+- The Marketplace version badge in the README, which Shields.io had retired.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
@@ -44,7 +50,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - First release: OpenCode's models are exposed as a VS Code language model provider, with streaming and tool calling over the OpenAI-compatible and Anthropic wire formats.
 
-[Unreleased]: https://github.com/irsooti/opencode-vscode-models/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/irsooti/opencode-vscode-models/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/irsooti/opencode-vscode-models/releases/tag/v0.3.1
 [0.3.0]: https://github.com/irsooti/opencode-vscode-models/releases/tag/v0.3.0
 [0.2.3]: https://github.com/irsooti/opencode-vscode-models/releases/tag/v0.2.3
 [0.2.1]: https://github.com/irsooti/opencode-vscode-models/releases/tag/v0.2.1
