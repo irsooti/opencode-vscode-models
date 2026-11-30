@@ -39,3 +39,5 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Tool calling](./tool-calling.md) covers agent-mode tool calls and feeding tool results back.
 - [Context usage](./context-usage.md) covers the token usage that drives the context-window indicator.
 - [Refresh models](./refresh-models.md) covers the `OpenCode: Refresh Models` command re-reading OpenCode's catalog.
+- [Reasoning](./reasoning.md) covers thinking blocks streamed from reasoning models.
+- [Failure handling](./failure-handling.md) covers retries, readable errors, and hiding models that cannot chat.

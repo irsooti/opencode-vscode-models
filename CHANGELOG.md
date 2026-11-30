@@ -4,11 +4,25 @@ All notable changes to this project are documented in this file. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-30
+
 ### Added
 
+- Reasoning is shown as a *Thinking* block, and sent back to OpenAI-compatible reasoning models on later turns.
+- Anthropic prompt caching: tools, system prompt and the latest user turn are cache breakpoints, and Copilot Chat's own breakpoints are honoured when present.
+- `OpenCode: Show Status` command.
 - Ko-fi sponsor link on the Marketplace page and in the README.
 - CI and release pipelines that publish to the VS Code Marketplace and Open VSX.
 - End-to-end verification harness (`npm run verify`) that drives the extension in an isolated VS Code instance.
+
+### Changed
+
+- Rate limits, overloads and network errors are retried up to three times with backoff, honouring `Retry-After`. Permanent errors fail immediately.
+- Errors show the provider's own message (unwrapped from gateway envelopes) and map to VS Code's error kinds: not found, no permissions, blocked.
+- A model that rejects chat requests is hidden from the picker and stays hidden until `OpenCode: Refresh Models`.
+- The advertised input window now reserves only the output actually requested, not the model's full output limit. Some models gain up to 900k tokens of usable context.
+- Token estimates are calibrated per model from real usage.
+- OpenCode's catalog and keys are cached for 30 seconds. The key cache is dropped on an authentication error.
 
 ## [0.2.3] - 2026-11-30
 
@@ -30,7 +44,8 @@ All notable changes to this project are documented in this file. The format foll
 
 - First release: OpenCode's models are exposed as a VS Code language model provider, with streaming and tool calling over the OpenAI-compatible and Anthropic wire formats.
 
-[Unreleased]: https://github.com/irsooti/opencode-vscode-models/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/irsooti/opencode-vscode-models/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/irsooti/opencode-vscode-models/releases/tag/v0.3.0
 [0.2.3]: https://github.com/irsooti/opencode-vscode-models/releases/tag/v0.2.3
 [0.2.1]: https://github.com/irsooti/opencode-vscode-models/releases/tag/v0.2.1
 [0.2.0]: https://github.com/irsooti/opencode-vscode-models/releases/tag/v0.2.0
