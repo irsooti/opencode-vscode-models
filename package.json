@@ -1,16 +1,49 @@
 {
   "name": "opencode-models",
   "displayName": "OpenCode Models",
-  "description": "Use the models configured in OpenCode (providers, plugins, stored keys) from VS Code chat.",
+  "description": "Use every model you configured in OpenCode (providers, plugins, stored keys) from VS Code chat, with streaming, tool calling and context-window usage.",
   "version": "0.2.3",
-  "publisher": "local",
+  "publisher": "irsooti",
+  "author": {
+    "name": "irsooti",
+    "url": "https://github.com/irsooti"
+  },
   "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1e1e1e",
+    "theme": "dark"
+  },
+  "homepage": "https://github.com/irsooti/opencode-vscode-models#readme",
+  "bugs": {
+    "url": "https://github.com/irsooti/opencode-vscode-models/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/irsooti/opencode-vscode-models.git"
+  },
+  "sponsor": {
+    "url": "https://ko-fi.com/irsooti"
+  },
+  "pricing": "Free",
+  "keywords": [
+    "opencode",
+    "llm",
+    "ai",
+    "chat",
+    "language model",
+    "byok",
+    "anthropic",
+    "openai",
+    "litellm",
+    "agent"
+  ],
   "engines": {
     "vscode": "^1.146.0"
   },
   "categories": [
     "AI",
-    "Other"
+    "Chat"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -46,22 +79,21 @@
     }
   },
   "scripts": {
+    "vscode:prepublish": "npm run build",
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.ts",
-    "package": "npm run build && vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies",
+    "verify": "node .claude/skills/verify-opencode-models/scripts/drive.mjs all"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
     "@types/vscode": "^1.146.0",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^3.6.0",
     "esbuild": "^0.25.0",
+    "ovsx": "^1.4.0",
     "typescript": "^5.9.3"
-  },
-  "icon": "media/icon.png",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/irsooti/opencode-vscode-models.git"
   }
 }

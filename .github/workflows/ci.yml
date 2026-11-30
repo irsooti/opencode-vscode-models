@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      # `vsce package` runs `vscode:prepublish` (the build), validates the manifest
+      # and README the same way the Marketplace does, and produces the installable .vsix.
+      - name: Package
+        run: npx vsce package --no-dependencies --out opencode-models.vsix
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencode-models-vsix
+          path: opencode-models.vsix
+          if-no-files-found: error
