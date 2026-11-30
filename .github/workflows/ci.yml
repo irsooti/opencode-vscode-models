@@ -32,7 +32,7 @@ jobs:
       - name: Package
         run: npx vsce package --no-dependencies --out opencode-models.vsix
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: opencode-models-vsix
           path: opencode-models.vsix
